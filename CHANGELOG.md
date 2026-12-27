@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.2](https://github.com/MagicCode666/BDbyNico/compare/bdbynico-v1.1.1...bdbynico-v1.1.2) (2026-12-27)
+
+
+### Corrections
+
+* ajout en possédé d'un album déjà en envie ([#100](https://github.com/MagicCode666/BDbyNico/issues/100)) ([af747dc](https://github.com/MagicCode666/BDbyNico/commit/af747dc42d1a318505361239bf9e61f70c623608))
+
 ## [1.1.1](https://github.com/MagicCode666/BDbyNico/compare/bdbynico-v1.1.0...bdbynico-v1.1.1) (2026-11-13)
 
 
