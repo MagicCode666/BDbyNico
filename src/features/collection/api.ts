@@ -190,14 +190,29 @@ export interface NewAlbum {
 }
 
 export class AlreadyInCollectionError extends Error {
-  constructor() {
-    super('Cet album est déjà dans votre collection.')
+  constructor(status: Status) {
+    super(
+      status === 'owned' ? 'Vous possédez déjà cet album.' : 'Cet album est déjà dans vos envies.',
+    )
   }
+}
+
+/** Où en est cet album chez moi : possédé, en envie, ou absent (null). */
+export async function getMyStatus(isbn: string): Promise<Status | null> {
+  const { data, error } = await supabase
+    .from('collection_items')
+    .select('status')
+    .eq('isbn', isbn)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  return data.status === 'wanted' ? 'wanted' : 'owned'
 }
 
 /**
  * Ajoute l'édition au catalogue partagé (si absente) puis, sauf demande contraire (status null),
- * à la collection de l'utilisateur.
+ * à la collection de l'utilisateur. Une envie ajoutée en « possédé » devient possédée, en gardant
+ * ses notes et son prix ; un album possédé n'est jamais modifié.
  */
 export async function addAlbum(userId: string, album: NewAlbum): Promise<void> {
   const { error: editionError } = await supabase.rpc('add_edition', {
@@ -218,8 +233,22 @@ export async function addAlbum(userId: string, album: NewAlbum): Promise<void> {
     .from('collection_items')
     .insert({ user_id: userId, isbn: album.isbn, status: album.status })
   if (error) {
-    if (error.code === '23505') throw new AlreadyInCollectionError()
-    throw error
+    if (error.code !== '23505') throw error
+    if (album.status === 'owned') {
+      const { data: promoted, error: updateError } = await supabase
+        .from('collection_items')
+        .update({ status: 'owned' })
+        .eq('user_id', userId)
+        .eq('isbn', album.isbn)
+        .eq('status', 'wanted')
+        .select('id')
+      if (updateError) throw updateError
+      if (promoted.length > 0) return
+    }
+    const current = await getMyStatus(album.isbn)
+    // Ligne disparue entre-temps (retirée depuis un autre appareil) : échec ordinaire
+    if (!current) throw error
+    throw new AlreadyInCollectionError(current)
   }
 }
 
