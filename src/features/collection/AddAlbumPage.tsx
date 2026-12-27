@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '../../auth/useAuth'
 import FormMessage from '../../components/FormMessage'
@@ -9,7 +9,7 @@ import SubmitButton from '../../components/SubmitButton'
 import TextField from '../../components/TextField'
 import { normalizeIsbn } from '../../lib/isbn'
 import { setEditionKind } from '../governance/api'
-import { addAlbum, AlreadyInCollectionError } from './api'
+import { addAlbum, AlreadyInCollectionError, getMyStatus } from './api'
 import { KIND_LABELS, toAlbumKind, type AlbumKind } from './kinds'
 import { findAlbumInfo, type LookupSource } from './lookup'
 import BarcodeScanner from './scan/BarcodeScanner'
@@ -29,6 +29,14 @@ const SOURCE_LABELS: Record<LookupSource, string> = {
   bnf: 'la BnF',
   openlibrary: 'Open Library',
   'bnf+openlibrary': 'la BnF et Open Library',
+}
+
+function AlbumLink({ isbn }: { isbn: string }) {
+  return (
+    <Link to={`/collection/${isbn}`} className="font-medium underline">
+      Voir sa fiche
+    </Link>
+  )
 }
 
 export default function AddAlbumPage() {
@@ -60,6 +68,10 @@ export default function AddAlbumPage() {
   const [lookup, setLookup] = useState<Lookup>({ kind: 'idle' })
   const [coverBroken, setCoverBroken] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Album refusé à l'ajout car déjà présent : le message d'erreur mène à sa fiche
+  const [duplicateIsbn, setDuplicateIsbn] = useState<string | null>(null)
+  // Ce que je possède ou souhaite déjà, par ISBN recherché
+  const [myStatuses, setMyStatuses] = useState<Record<string, Status | null>>({})
   const [busy, setBusy] = useState(false)
   const [scanning, setScanning] = useState(false)
   // Dernier ISBN recherché : permet d'ignorer les réponses arrivées en retard
@@ -69,6 +81,11 @@ export default function AddAlbumPage() {
     if (lastLookup.current === normalizedIsbn) return
     lastLookup.current = normalizedIsbn
     setLookup({ kind: 'searching' })
+    // Simple indication, sans attendre la recherche : un échec n'empêche rien
+    getMyStatus(normalizedIsbn).then(
+      (mine) => setMyStatuses((known) => ({ ...known, [normalizedIsbn]: mine })),
+      () => undefined,
+    )
     try {
       const result = await findAlbumInfo(normalizedIsbn)
       if (lastLookup.current !== normalizedIsbn) return
@@ -125,6 +142,7 @@ export default function AddAlbumPage() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     if (!user) return
+    setDuplicateIsbn(null)
 
     const normalizedIsbn = normalizeIsbn(isbn)
     if (!normalizedIsbn)
@@ -184,10 +202,18 @@ export default function AddAlbumPage() {
       }
       navigate(`/collection/${normalizedIsbn}`, { replace: true })
     } catch (e) {
-      setError(e instanceof AlreadyInCollectionError ? e.message : "Impossible d'ajouter l'album.")
+      if (e instanceof AlreadyInCollectionError) {
+        setError(e.message)
+        setDuplicateIsbn(normalizedIsbn)
+      } else {
+        setError("Impossible d'ajouter l'album.")
+      }
       setBusy(false)
     }
   }
+
+  const currentIsbn = normalizeIsbn(isbn)
+  const myStatus = currentIsbn ? myStatuses[currentIsbn] : null
 
   const showCover = /^https?:\/\//.test(coverUrl.trim()) && !coverBroken
 
@@ -225,6 +251,14 @@ export default function AddAlbumPage() {
           />
         </div>
         {scanning && <BarcodeScanner onDetect={onScanned} onClose={() => setScanning(false)} />}
+        {currentIsbn && myStatus && (
+          <FormMessage kind="success">
+            {myStatus === 'owned'
+              ? 'Vous possédez déjà cet album.'
+              : 'Cet album est dans vos envies : ajoutez-le en « Possédé » pour le faire passer dans votre collection.'}{' '}
+            <AlbumLink isbn={currentIsbn} />
+          </FormMessage>
+        )}
         {lookup.kind === 'searching' && <p className="text-sm text-muted">Recherche…</p>}
         {lookup.kind === 'found' && (
           <FormMessage kind="success">
@@ -364,7 +398,11 @@ export default function AddAlbumPage() {
             <option value="catalogue">Catalogue seulement (ni possédé, ni en envie)</option>
           </select>
         </div>
-        {error && <FormMessage kind="error">{error}</FormMessage>}
+        {error && (
+          <FormMessage kind="error">
+            {error} {duplicateIsbn && <AlbumLink isbn={duplicateIsbn} />}
+          </FormMessage>
+        )}
         <SubmitButton busy={busy}>
           {status === 'catalogue' ? 'Enregistrer dans le catalogue' : 'Ajouter'}
         </SubmitButton>

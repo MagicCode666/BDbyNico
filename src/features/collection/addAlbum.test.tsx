@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ThemeProvider from '../../theme/ThemeProvider'
 import AddAlbumPage from './AddAlbumPage'
+import { AlreadyInCollectionError } from './api'
 
 vi.mock('../friends/useIncomingRequests', () => ({ useIncomingRequests: () => 0 }))
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
@@ -13,11 +14,19 @@ vi.mock('../../components/shell/useAccountSummary', () => ({
 }))
 vi.mock('../governance/api', () => ({ setEditionKind: vi.fn() }))
 vi.mock('./lookup', () => ({ findAlbumInfo: vi.fn() }))
+vi.mock('../../lib/supabase', () => ({ supabase: {} }))
+vi.mock('./scan/BarcodeScanner', () => ({
+  default: ({ onDetect }: { onDetect: (isbn: string) => void }) => (
+    <button onClick={() => onDetect('9782070612758')}>Simuler le scan</button>
+  ),
+}))
 
 const addAlbum = vi.fn()
-vi.mock('./api', () => ({
+const getMyStatus = vi.fn()
+vi.mock('./api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api')>()),
   addAlbum: (...args: unknown[]) => addAlbum(...args),
-  AlreadyInCollectionError: class extends Error {},
+  getMyStatus: (...args: unknown[]) => getMyStatus(...args),
 }))
 
 function renderAt(path: string) {
@@ -32,6 +41,11 @@ function renderAt(path: string) {
     </ThemeProvider>,
   )
 }
+
+// Accolades : Vitest appellerait un mock renvoyé ici comme fonction de nettoyage
+beforeEach(() => {
+  getMyStatus.mockReset().mockResolvedValue(null)
+})
 
 describe('AddAlbumPage : référencer sans collectionner', () => {
   beforeEach(() => addAlbum.mockReset().mockResolvedValue(undefined))
@@ -62,5 +76,52 @@ describe('AddAlbumPage : référencer sans collectionner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
     await waitFor(() => expect(addAlbum).toHaveBeenCalled())
     expect(addAlbum.mock.calls[0][1]).toMatchObject({ status: 'owned' })
+  })
+})
+
+describe('AddAlbumPage : album déjà présent', () => {
+  beforeEach(() => {
+    addAlbum.mockReset()
+  })
+  afterEach(cleanup)
+
+  function scan() {
+    renderAt('/collection/ajouter')
+    fireEvent.click(screen.getByRole('button', { name: 'Scanner un code-barres' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Simuler le scan' }))
+  }
+
+  it.each([
+    ['wanted', /est dans vos envies/],
+    ['owned', /Vous possédez déjà cet album/],
+  ])('le signale dès le scan (%s), avec un lien vers la fiche', async (status, message) => {
+    getMyStatus.mockResolvedValue(status)
+    scan()
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Voir sa fiche' }).getAttribute('href')).toBe(
+      '/collection/9782070612758',
+    )
+    expect(addAlbum).not.toHaveBeenCalled()
+  })
+
+  it('ne le signale plus quand l’ISBN change', async () => {
+    getMyStatus.mockResolvedValue('owned')
+    scan()
+    await screen.findByText(/Vous possédez déjà/)
+    fireEvent.change(screen.getByLabelText(/^ISBN/), { target: { value: '978' } })
+    expect(screen.queryByText(/Vous possédez déjà/)).toBeNull()
+  })
+
+  it('mène à la fiche quand l’ajout est refusé, même si l’indication a échoué', async () => {
+    getMyStatus.mockRejectedValue(new Error('réseau'))
+    addAlbum.mockRejectedValue(new AlreadyInCollectionError('owned'))
+    scan()
+    fireEvent.change(screen.getByLabelText(/^Titre/), { target: { value: 'Un album' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
+    expect((await screen.findByText(/Vous possédez déjà cet album/)).getAttribute('role')).toBe(
+      'alert',
+    )
+    fireEvent.click(screen.getByRole('link', { name: 'Voir sa fiche' }))
+    expect(await screen.findByText('Fiche de l’album')).toBeTruthy()
   })
 })

@@ -1,6 +1,8 @@
+import type { ReactNode } from 'react'
+
 interface FormMessageProps {
   kind: 'error' | 'success'
-  children: string
+  children: ReactNode
 }
 
 export default function FormMessage({ kind, children }: FormMessageProps) {
