@@ -1,4 +1,5 @@
 import { supabase } from '../../lib/supabase'
+import { promoteWish } from '../collection/promote'
 import { toAlbumKind } from '../collection/kinds'
 import type { Status } from '../collection/types'
 import type { CatalogueEdition, UserItem } from './buildView'
@@ -142,8 +143,12 @@ export async function saveSeriesSettings(
   if (error) throw error
 }
 
-/** Passe un album de « envie » à « possédé » (ou l'inverse). */
+/** Passe un album de « envie » à « possédé », en le datant de maintenant (ou l'inverse). */
 export async function setItemStatus(itemId: string, status: Status): Promise<void> {
+  if (status === 'owned') {
+    await promoteWish({ id: itemId })
+    return
+  }
   const { error } = await supabase.from('collection_items').update({ status }).eq('id', itemId)
   if (error) throw error
 }

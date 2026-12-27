@@ -2,6 +2,7 @@ import type { AlbumDetails } from '../../lib/bnfFields'
 import { supabase } from '../../lib/supabase'
 import { toPublicationStatus } from '../series/status'
 import { toAlbumKind } from './kinds'
+import { promoteWish } from './promote'
 import type { Dedication, Edition, Entry, SeriesInfo, Status } from './types'
 import { withoutSupersededWishes } from './utils'
 
@@ -234,17 +235,8 @@ export async function addAlbum(userId: string, album: NewAlbum): Promise<void> {
     .insert({ user_id: userId, isbn: album.isbn, status: album.status })
   if (error) {
     if (error.code !== '23505') throw error
-    if (album.status === 'owned') {
-      const { data: promoted, error: updateError } = await supabase
-        .from('collection_items')
-        .update({ status: 'owned' })
-        .eq('user_id', userId)
-        .eq('isbn', album.isbn)
-        .eq('status', 'wanted')
-        .select('id')
-      if (updateError) throw updateError
-      if (promoted.length > 0) return
-    }
+    if (album.status === 'owned' && (await promoteWish({ user_id: userId, isbn: album.isbn })))
+      return
     const current = await getMyStatus(album.isbn)
     // Ligne disparue entre-temps (retirée depuis un autre appareil) : échec ordinaire
     if (!current) throw error
@@ -264,6 +256,8 @@ export interface EntryChanges {
 }
 
 export async function updateEntry(id: string, changes: EntryChanges): Promise<void> {
+  // D'abord le passage d'envie à possédé, qui seul change la date d'ajout
+  if (changes.status === 'owned') await promoteWish({ id })
   const { error } = await supabase
     .from('collection_items')
     .update({
