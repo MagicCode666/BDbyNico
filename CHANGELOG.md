@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.3](https://github.com/MagicCode666/BDbyNico/compare/bdbynico-v1.1.2...bdbynico-v1.1.3) (2026-12-27)
+
+
+### Corrections
+
+* envie devenue possédée dans les derniers ajouts ([#102](https://github.com/MagicCode666/BDbyNico/issues/102)) ([7219358](https://github.com/MagicCode666/BDbyNico/commit/72193582de9f026d2311d71485a05317eda928c4))
+
 ## [1.1.2](https://github.com/MagicCode666/BDbyNico/compare/bdbynico-v1.1.1...bdbynico-v1.1.2) (2026-12-27)
 
 
